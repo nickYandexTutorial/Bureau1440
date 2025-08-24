@@ -4,67 +4,77 @@
 // class object
 /* the usefull size of struct is 13, but the real is only 16*/
 struct Bureau 
-{ 
+{
     size_t prog_qty;
     uint32_t math_qty; 
     uint8_t head_qty; 
     float salary_sum; 
 };
 
-size_t pack(Bureau const * const Bureaus, size_t BureauCount, uint8_t * const buffer, size_t bufferSize) {
+size_t packBureau(Bureau const * const Bureaus, size_t BureauCount, uint8_t * const buffer, size_t bufferSize) {
     size_t offset = 0;
 
+    // лямбда для записи одного поля
+    auto writeField = [&](auto const& field) -> bool {
+        const size_t size = sizeof(field);
+        // безопасная проверка без переполнения: offset + size > bufferSize ?
+        if (offset > bufferSize || size > (bufferSize - offset)) 
+            return false;
+        std::memcpy(buffer + offset, &field, size);
+        offset += size;
+        return true;
+    };
+
+    // C++17 fold expression
+    auto writeAll = [&](auto const&... fields) -> bool {
+        return (writeField(fields) && ...);   // C++17 fold expression
+    };
+
     for (size_t i = 0; i < BureauCount; ++i) {
-        
-        if ((offset + sizeof(Bureau::prog_qty) > bufferSize) || (offset + sizeof(Bureau::prog_qty) < offset))
-            return offset;
-        std::memcpy(buffer + offset, &Bureaus[i].prog_qty, sizeof(Bureau::prog_qty));
-        offset += sizeof(Bureau::prog_qty);
-        
-        if (offset + sizeof(Bureau::math_qty) > bufferSize) 
-            return offset;
-        std::memcpy(buffer + offset, &Bureaus[i].math_qty, sizeof(Bureau::math_qty));
-        offset += sizeof(Bureau::math_qty);
-    
-        if (offset + sizeof(Bureau::head_qty) > bufferSize) 
-            return offset;
-        std::memcpy(buffer + offset, &Bureaus[i].head_qty, sizeof(Bureau::head_qty));
-        offset += sizeof(Bureau::head_qty);
-    
-        if (offset + sizeof(Bureau::salary_sum) > bufferSize) 
-            return offset;
-        std::memcpy(buffer + offset, &Bureaus[i].salary_sum, sizeof(Bureau::salary_sum));
-        offset += sizeof(Bureau::salary_sum);
+        if (!writeAll(Bureaus[i].prog_qty,
+                    Bureaus[i].math_qty,
+                    Bureaus[i].head_qty,
+                    Bureaus[i].salary_sum))
+        {
+            return offset; // выходим на первой же неудачной записи
+        }
     }
 
     return offset;
 }
 
-size_t unpack(Bureau * const Bureaus, size_t MaxBureauCount, uint8_t const * const buffer, size_t bufferSize){
+size_t unpackBureau(Bureau * const Bureaus, size_t MaxBureauCount, uint8_t const * const buffer, size_t bufferSize){
     size_t offset = 0;
     size_t BureauCount = 0;
+    // если последняя запись была неполной, то bTemp не будет записан в массив
+    Bureau bTemp;
+
+    auto readField = [&](auto& field) -> bool {
+        const size_t size = sizeof(field);
+        if (offset > bufferSize || size > (bufferSize - offset)) 
+            return false;
+
+        std::memcpy(&field, buffer + offset, size);
+        offset += size;
+        return true;        
+    };
+
+    // C++17 fold expression
+    auto readAll = [&](auto &... fields) -> bool {
+        return (readField(fields) && ...);   // C++17 fold expression
+    };
+
     while( (offset < bufferSize) && (BureauCount < MaxBureauCount )){
 
-        if (offset + sizeof(Bureau::prog_qty) > bufferSize) 
-            return BureauCount;
-        std::memcpy(&Bureaus[BureauCount].prog_qty, buffer + offset, sizeof(Bureau::prog_qty));
-        offset += sizeof(Bureau::prog_qty);
-        
-        if (offset + sizeof(Bureau::math_qty) > bufferSize) 
-            return BureauCount;
-        std::memcpy(&Bureaus[BureauCount].math_qty, buffer + offset, sizeof(Bureau::math_qty));
-        offset += sizeof(Bureau::math_qty);
-    
-        if (offset + sizeof(Bureau::head_qty) > bufferSize) 
-            return BureauCount;
-        std::memcpy(&Bureaus[BureauCount].head_qty, buffer + offset, sizeof(Bureau::head_qty));
-        offset += sizeof(Bureau::head_qty);
-    
-        if (offset + sizeof(Bureau::salary_sum) > bufferSize) 
-            return BureauCount;
-        std::memcpy(&Bureaus[BureauCount].salary_sum, buffer + offset, sizeof(Bureau::salary_sum));
-        offset += sizeof(Bureau::salary_sum);
+        if (!readAll(bTemp.prog_qty,
+                    bTemp.math_qty,
+                    bTemp.head_qty,
+                    bTemp.salary_sum))
+        {
+            return BureauCount; // выходим на первой же неудачной записи
+        }
 
+        Bureaus[BureauCount] = bTemp;
         ++BureauCount;
     }
     return BureauCount;
@@ -117,7 +127,6 @@ uint32_t calculate_cs(Bureau const * const bureaus, size_t count)
             bureaus[i].salary_sum;
     
     }
-
     return cs;
 }
 
@@ -136,9 +145,9 @@ int main()
     size_t offset;
     size_t bureausCount;
 
-    offset = pack(bureaus, 2, buffer, 11);
+    offset = packBureau(bureaus, 2, buffer, 33);
     std::cout << "Packed size: " << offset << std::endl;
-    bureausCount = unpack(bureaus2, 2, buffer, offset -1);
+    bureausCount = unpackBureau(bureaus2, 2, buffer, offset);
 
     std::cout << "Unpacked data (" << bureausCount << ") " << std::endl;
     for (size_t i = 0; i < 2; ++i){
